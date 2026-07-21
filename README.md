@@ -2,7 +2,7 @@
 
 Real-time AI support assistant — streaming chat over the Claude API with tool use and Postgres-backed conversation memory.
 
-> Project 1 of a 12-week Forward Deployed Engineer portfolio. **Status: Milestone 1 — skeleton (hardcoded reply).**
+> Project 1 of a 12-week Forward Deployed Engineer portfolio. **Status: Milestone 2 — live Claude API (non-streaming).**
 
 ## Stack
 
@@ -23,7 +23,7 @@ Client: http://localhost:5173 · Server: http://localhost:3001
 ## Milestones
 
 - [x] 1. Repo + skeleton — chat UI round-trips to Express, hardcoded reply
-- [ ] 2. Real Claude API call (non-streaming)
+- [x] 2. Real Claude API call (non-streaming) — with per-conversation token/cost logging
 - [ ] 3. Token streaming via SSE
 - [ ] 4. Conversation persistence in Postgres
 - [ ] 5. Tool #1: docs search with citations

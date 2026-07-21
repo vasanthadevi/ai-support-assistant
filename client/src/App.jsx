@@ -45,7 +45,7 @@ export default function App() {
     <div className="app">
       <header className="header">
         <h1>AI Support Assistant</h1>
-        <span className="badge">milestone 1 · skeleton</span>
+        <span className="badge">milestone 2 · live Claude</span>
       </header>
 
       <main className="chat">
