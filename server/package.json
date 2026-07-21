@@ -1,0 +1,12 @@
+{
+  "name": "server",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "PORT=3001 node --watch index.js"
+  },
+  "dependencies": {
+    "express": "^4.21.0"
+  }
+}
