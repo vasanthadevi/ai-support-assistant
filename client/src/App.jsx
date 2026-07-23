@@ -8,13 +8,14 @@ export default function App() {
   const [isStreaming, setIsStreaming] = useState(false)
   const [error, setError] = useState(null)
   const [ttft, setTtft] = useState(null) // time-to-first-token, ms
+  const [totalCost, setTotalCost] = useState(0) // running cost for this view
+  const lastUserText = useRef(null) // for retry
   const bottomRef = useRef(null)
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages, isStreaming])
 
-  // Load the sidebar's list of past conversations on first render.
   useEffect(() => {
     refreshConversations()
   }, [])
@@ -29,6 +30,7 @@ export default function App() {
     setConversationId(null)
     setError(null)
     setTtft(null)
+    setTotalCost(0)
   }
 
   async function openConversation(id) {
@@ -38,21 +40,21 @@ export default function App() {
     setConversationId(id)
     setError(null)
     setTtft(null)
+    setTotalCost(0)
   }
 
-  function appendToLast(delta) {
+  function updateLast(patch) {
     setMessages((m) => {
       const copy = [...m]
       const last = copy[copy.length - 1]
-      copy[copy.length - 1] = { ...last, content: last.content + delta }
+      copy[copy.length - 1] = { ...last, ...patch(last) }
       return copy
     })
   }
 
-  async function sendMessage(e) {
-    e.preventDefault()
-    const text = input.trim()
+  async function send(text) {
     if (!text || isStreaming) return
+    lastUserText.current = text
 
     const nextMessages = [...messages, { role: 'user', content: text }]
     setMessages([...nextMessages, { role: 'assistant', content: '' }])
@@ -93,22 +95,20 @@ export default function App() {
           const evt = JSON.parse(line)
           if (evt.error) throw new Error(evt.error)
           if (evt.done) continue
-          // First event: the server tells us the conversation id.
           if (evt.conversationId) {
             setConversationId(evt.conversationId)
-            if (evt.isNew) refreshConversations() // show the new chat in the sidebar
+            if (evt.isNew) refreshConversations()
             continue
           }
-          // The server tells us which docs it searched — accumulate the
-          // unique set (the model may search more than once).
           if (evt.sources) {
-            setMessages((m) => {
-              const copy = [...m]
-              const last = copy[copy.length - 1]
-              const merged = [...new Set([...(last.sources ?? []), ...evt.sources])]
-              copy[copy.length - 1] = { ...last, sources: merged }
-              return copy
-            })
+            updateLast((last) => ({
+              sources: [...new Set([...(last.sources ?? []), ...evt.sources])],
+            }))
+            continue
+          }
+          if (evt.usage) {
+            updateLast(() => ({ usage: evt.usage }))
+            setTotalCost((t) => Number((t + evt.usage.cost).toFixed(5)))
             continue
           }
           if (evt.text) {
@@ -116,7 +116,7 @@ export default function App() {
               gotFirstToken = true
               setTtft(Math.round(performance.now() - started))
             }
-            appendToLast(evt.text)
+            updateLast((last) => ({ content: last.content + evt.text }))
           }
         }
       }
@@ -130,6 +130,22 @@ export default function App() {
     } finally {
       setIsStreaming(false)
     }
+  }
+
+  function onSubmit(e) {
+    e.preventDefault()
+    const text = input.trim()
+    if (text) send(text)
+  }
+
+  function retry() {
+    // Drop the failed user turn so we don't duplicate it, then resend.
+    setMessages((m) => {
+      const last = m[m.length - 1]
+      if (last?.role === 'user') return m.slice(0, -1)
+      return m
+    })
+    if (lastUserText.current) send(lastUserText.current)
   }
 
   return (
@@ -155,13 +171,16 @@ export default function App() {
       <div className="app">
         <header className="header">
           <h1>AI Support Assistant</h1>
-          <span className="badge">milestone 6 · docs + orders</span>
-          {ttft !== null && <span className="ttft">first token: {ttft}ms</span>}
+          <span className="badge">milestone 7 · hardened</span>
+          <span className="stats">
+            {ttft !== null && <span>first token {ttft}ms</span>}
+            {totalCost > 0 && <span>· ${totalCost.toFixed(4)} this chat</span>}
+          </span>
         </header>
 
         <main className="chat">
           {messages.length === 0 && (
-            <p className="empty">Ask anything — your chats are saved.</p>
+            <p className="empty">Ask about Nimbus — plans, features, or an order.</p>
           )}
           {messages.map((m, i) => {
             const isLast = i === messages.length - 1
@@ -182,18 +201,31 @@ export default function App() {
                     ))}
                   </div>
                 )}
+                {m.usage && (
+                  <span className="msg-cost">
+                    {m.usage.in}→{m.usage.out} tok · ${m.usage.cost.toFixed(5)}
+                  </span>
+                )}
               </div>
             )
           })}
-          {error && <p className="error">Something went wrong: {error}</p>}
+          {error && (
+            <p className="error">
+              Something went wrong: {error}{' '}
+              <button className="retry" onClick={retry}>
+                Retry
+              </button>
+            </p>
+          )}
           <div ref={bottomRef} />
         </main>
 
-        <form className="composer" onSubmit={sendMessage}>
+        <form className="composer" onSubmit={onSubmit}>
           <input
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder="Type a message…"
+            maxLength={2000}
             autoFocus
           />
           <button type="submit" disabled={!input.trim() || isStreaming}>

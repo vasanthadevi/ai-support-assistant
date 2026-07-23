@@ -2,7 +2,7 @@
 
 Real-time AI support assistant — streaming chat over the Claude API with tool use and Postgres-backed conversation memory.
 
-> Project 1 of a 12-week Forward Deployed Engineer portfolio. **Status: Milestone 6 — two tools (docs search + live order lookup).**
+> Project 1 of a 12-week Forward Deployed Engineer portfolio. **Status: Milestone 7 — guardrails, error handling, cost surfaced in UI.**
 
 ## Stack
 
@@ -42,7 +42,7 @@ Client: http://localhost:5173 · Server: http://localhost:3001
 - [x] 4. Conversation persistence in Postgres — sidebar of past chats, reopen to restore history
 - [x] 5. Tool #1: docs search with citations — full-text search over a docs table, cited in the UI
 - [x] 6. Tool #2: live order lookup — orders table, model picks between (or combines) tools
-- [ ] 7. Guardrails, error handling, cost logging
+- [x] 7. Guardrails, error handling, cost logging — off-topic decline, input caps, abort-on-disconnect, retry, live cost
 - [ ] 8. Deploy + demo video
 
 ## Metrics
@@ -50,4 +50,4 @@ Client: http://localhost:5173 · Server: http://localhost:3001
 | Metric | Value |
 | --- | --- |
 | Time-to-first-token | ~1.7s (Opus 4.8, local dev) |
-| Cost per conversation | _measured at milestone 7_ |
+| Cost per message (with tools) | ~$0.017 (Opus 4.8; tool loop + retrieved docs) |

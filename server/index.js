@@ -18,7 +18,14 @@ const SYSTEM_PROMPT =
   'For questions about how Nimbus works — features, plans, policies, troubleshooting — ' +
   'use search_docs and base your reply on what it returns, citing the document titles. ' +
   'For questions about a specific order (e.g. "where is order #1042?"), use lookup_order. ' +
-  'If the docs or order data do not cover it, say so rather than guessing.'
+  'If the docs or order data do not cover it, say so rather than guessing. ' +
+  'Only help with Nimbus-related questions. If asked about something unrelated to Nimbus ' +
+  '(general knowledge, other products, coding help, writing tasks), politely decline in one ' +
+  'sentence and steer back to how you can help with Nimbus.'
+
+// Guardrails on what a request may contain.
+const MAX_MESSAGE_CHARS = 2000
+const MAX_MESSAGES = 50
 
 // Two tools. The model decides which to call (or both) based on the question.
 const TOOLS = [
@@ -85,6 +92,15 @@ app.post('/api/chat', async (req, res) => {
   if (!Array.isArray(messages) || messages.length === 0) {
     return res.status(400).json({ error: 'messages must be a non-empty array' })
   }
+  if (messages.length > MAX_MESSAGES) {
+    return res.status(400).json({ error: 'This conversation is too long. Start a new chat.' })
+  }
+  const latest = messages[messages.length - 1]
+  if (typeof latest.content !== 'string' || latest.content.length > MAX_MESSAGE_CHARS) {
+    return res
+      .status(400)
+      .json({ error: `Message is too long (max ${MAX_MESSAGE_CHARS} characters).` })
+  }
 
   // Resolve the conversation: reuse the given id if it still exists,
   // otherwise start a new one titled from the first user message.
@@ -124,6 +140,17 @@ app.post('/api/chat', async (req, res) => {
   // gets its id) and whether to refresh the sidebar.
   res.write(`data: ${JSON.stringify({ conversationId: convId, isNew })}\n\n`)
 
+  // If the user closes the tab mid-answer, abort the Claude stream so we stop
+  // generating (and paying for) tokens nobody will see.
+  let aborted = false
+  let currentStream = null
+  req.on('close', () => {
+    if (!res.writableEnded) {
+      aborted = true
+      currentStream?.abort()
+    }
+  })
+
   try {
     // The agentic loop: keep calling Claude until it stops asking for tools.
     // Each pass streams any text to the client. If the model wants to search
@@ -141,13 +168,20 @@ app.post('/api/chat', async (req, res) => {
         tools: TOOLS,
         messages: working,
       })
+      currentStream = stream
 
       stream.on('text', (delta) => {
         fullText += delta
         res.write(`data: ${JSON.stringify({ text: delta })}\n\n`)
       })
 
-      const final = await stream.finalMessage()
+      let final
+      try {
+        final = await stream.finalMessage()
+      } catch (streamErr) {
+        if (aborted) return // client left — stop quietly, don't save a partial
+        throw streamErr
+      }
       inTokens += final.usage.input_tokens
       outTokens += final.usage.output_tokens
 
@@ -208,6 +242,12 @@ app.post('/api/chat', async (req, res) => {
       `tokens in=${inTokens} out=${outTokens} · cost=$${cost.toFixed(5)}`,
     )
 
+    // Surface the real cost to the UI so it's visible, not just in the logs.
+    res.write(
+      `data: ${JSON.stringify({
+        usage: { in: inTokens, out: outTokens, cost: Number(cost.toFixed(5)) },
+      })}\n\n`,
+    )
     res.write(`data: ${JSON.stringify({ done: true })}\n\n`)
     res.end()
   } catch (err) {
