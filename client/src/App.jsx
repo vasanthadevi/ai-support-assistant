@@ -155,7 +155,7 @@ export default function App() {
       <div className="app">
         <header className="header">
           <h1>AI Support Assistant</h1>
-          <span className="badge">milestone 5 · doc search</span>
+          <span className="badge">milestone 6 · docs + orders</span>
           {ttft !== null && <span className="ttft">first token: {ttft}ms</span>}
         </header>
 

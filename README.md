@@ -2,7 +2,7 @@
 
 Real-time AI support assistant — streaming chat over the Claude API with tool use and Postgres-backed conversation memory.
 
-> Project 1 of a 12-week Forward Deployed Engineer portfolio. **Status: Milestone 5 — tool use (docs search with citations).**
+> Project 1 of a 12-week Forward Deployed Engineer portfolio. **Status: Milestone 6 — two tools (docs search + live order lookup).**
 
 ## Stack
 
@@ -41,7 +41,7 @@ Client: http://localhost:5173 · Server: http://localhost:3001
 - [x] 3. Token streaming via SSE — live word-by-word rendering + time-to-first-token
 - [x] 4. Conversation persistence in Postgres — sidebar of past chats, reopen to restore history
 - [x] 5. Tool #1: docs search with citations — full-text search over a docs table, cited in the UI
-- [ ] 6. Tool #2: live order lookup
+- [x] 6. Tool #2: live order lookup — orders table, model picks between (or combines) tools
 - [ ] 7. Guardrails, error handling, cost logging
 - [ ] 8. Deploy + demo video
 

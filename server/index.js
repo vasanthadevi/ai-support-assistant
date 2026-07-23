@@ -1,7 +1,7 @@
 import 'dotenv/config' // loads server/.env into process.env before anything else
 import express from 'express'
 import Anthropic from '@anthropic-ai/sdk'
-import { pool, initDb, searchDocs } from './db.js'
+import { pool, initDb, searchDocs, lookupOrder } from './db.js'
 
 const app = express()
 const PORT = process.env.PORT || 3001
@@ -15,11 +15,12 @@ const MODEL = 'claude-opus-4-8'
 
 const SYSTEM_PROMPT =
   'You are a friendly, concise customer support assistant for Nimbus, a note-taking app. ' +
-  'When a question is about how Nimbus works — features, plans, policies, troubleshooting — ' +
-  'use the search_docs tool to find the answer, and base your reply on what it returns. ' +
-  'Cite the document titles you used. If the docs do not cover it, say so rather than guessing.'
+  'For questions about how Nimbus works — features, plans, policies, troubleshooting — ' +
+  'use search_docs and base your reply on what it returns, citing the document titles. ' +
+  'For questions about a specific order (e.g. "where is order #1042?"), use lookup_order. ' +
+  'If the docs or order data do not cover it, say so rather than guessing.'
 
-// One tool: the model calls this with a query, our server runs the search.
+// Two tools. The model decides which to call (or both) based on the question.
 const TOOLS = [
   {
     name: 'search_docs',
@@ -35,6 +36,22 @@ const TOOLS = [
         },
       },
       required: ['query'],
+    },
+  },
+  {
+    name: 'lookup_order',
+    description:
+      'Look up the status of a specific customer order by its order number. ' +
+      'Use this when the user asks about the status, shipping, or ETA of an order.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        order_number: {
+          type: 'integer',
+          description: 'The order number, e.g. 1042',
+        },
+      },
+      required: ['order_number'],
     },
   },
 ]
@@ -144,26 +161,36 @@ app.post('/api/chat', async (req, res) => {
       const toolResults = []
       for (const block of final.content) {
         if (block.type !== 'tool_use') continue
+
+        let resultText
+        let chip
+
         if (block.name === 'search_docs') {
           const results = await searchDocs(block.input.query)
-          // Show the user which docs were consulted (source chips).
-          res.write(
-            `data: ${JSON.stringify({
-              sources: results.map((r) => r.title),
-            })}\n\n`,
-          )
-          // Feed the found docs back to the model as the tool result.
-          const resultText = results.length
-            ? results
-                .map((r) => `## ${r.title}\n${r.content}`)
-                .join('\n\n')
+          chip = results.map((r) => r.title) // one chip per doc
+          resultText = results.length
+            ? results.map((r) => `## ${r.title}\n${r.content}`).join('\n\n')
             : 'No matching documentation found.'
-          toolResults.push({
-            type: 'tool_result',
-            tool_use_id: block.id,
-            content: resultText,
-          })
+        } else if (block.name === 'lookup_order') {
+          const n = block.input.order_number
+          const order = await lookupOrder(n)
+          chip = ['Order #' + n]
+          resultText = order
+            ? `Order #${order.order_number}\nCustomer: ${order.customer}\n` +
+              `Item: ${order.item}\nStatus: ${order.status}\nETA: ${order.eta ?? 'n/a'}`
+            : `No order found with number ${n}.`
+        } else {
+          chip = []
+          resultText = `Unknown tool: ${block.name}`
         }
+
+        // Show the user what the assistant consulted (source chips).
+        res.write(`data: ${JSON.stringify({ sources: chip })}\n\n`)
+        toolResults.push({
+          type: 'tool_result',
+          tool_use_id: block.id,
+          content: resultText,
+        })
       }
 
       // Send the tool results back as a user turn and loop for the answer.

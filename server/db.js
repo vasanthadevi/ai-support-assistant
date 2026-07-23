@@ -48,6 +48,14 @@ const SEED_DOCS = [
   },
 ]
 
+// A few fake orders so the assistant has live data to look up.
+const SEED_ORDERS = [
+  { order_number: 1042, customer: 'Alex Rivera', item: 'Nimbus Pro (annual)', status: 'shipped', eta: '2026-07-25' },
+  { order_number: 1043, customer: 'Priya Shah', item: 'Nimbus Team (5 seats)', status: 'processing', eta: '2026-07-28' },
+  { order_number: 1055, customer: 'Jordan Lee', item: 'Nimbus Pro (monthly)', status: 'delivered', eta: '2026-07-20' },
+  { order_number: 1067, customer: 'Sam Okoro', item: 'Nimbus Pro (annual)', status: 'cancelled', eta: null },
+]
+
 export async function initDb() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS conversations (
@@ -72,6 +80,14 @@ export async function initDb() {
       title    TEXT NOT NULL,
       content  TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS orders (
+      order_number  INTEGER PRIMARY KEY,
+      customer      TEXT NOT NULL,
+      item          TEXT NOT NULL,
+      status        TEXT NOT NULL,
+      eta           DATE
+    );
   `)
 
   // Seed the docs table once, if it's empty.
@@ -86,22 +102,49 @@ export async function initDb() {
     console.log(`seeded ${SEED_DOCS.length} docs`)
   }
 
-  console.log('db ready: conversations + messages + docs tables')
+  // Seed a few fake orders once, if the table is empty.
+  const orderCount = await pool.query('SELECT COUNT(*)::int AS n FROM orders')
+  if (orderCount.rows[0].n === 0) {
+    for (const o of SEED_ORDERS) {
+      await pool.query(
+        'INSERT INTO orders (order_number, customer, item, status, eta) VALUES ($1, $2, $3, $4, $5)',
+        [o.order_number, o.customer, o.item, o.status, o.eta],
+      )
+    }
+    console.log(`seeded ${SEED_ORDERS.length} orders`)
+  }
+
+  console.log('db ready: conversations + messages + docs + orders tables')
 }
 
-// Full-text search over the docs. Returns the top matches with a relevance
-// score. websearch_to_tsquery understands natural phrasing ("how to export").
+// Look up a single order by its number. Returns the row, or null if not found.
+export async function lookupOrder(orderNumber) {
+  const { rows } = await pool.query(
+    'SELECT order_number, customer, item, status, eta::text AS eta FROM orders WHERE order_number = $1',
+    [orderNumber],
+  )
+  return rows[0] ?? null
+}
+
+// Keyword search over the docs, ranked by relevance. We OR the query's words
+// together so a single relevant term still matches (better recall than the
+// default AND). This is still keyword search — Project 2 swaps it for semantic
+// vector search, where "get my stuff out" would match the "export" doc.
 export async function searchDocs(query, limit = 3) {
+  const terms = query.toLowerCase().match(/[a-z0-9]+/g) || []
+  if (terms.length === 0) return []
+  const tsquery = terms.join(' | ') // OR the words together
+
   const { rows } = await pool.query(
     `SELECT id, title, content,
             ts_rank(to_tsvector('english', title || ' ' || content),
-                    websearch_to_tsquery('english', $1)) AS rank
+                    to_tsquery('english', $1)) AS rank
        FROM docs
       WHERE to_tsvector('english', title || ' ' || content)
-            @@ websearch_to_tsquery('english', $1)
+            @@ to_tsquery('english', $1)
       ORDER BY rank DESC
       LIMIT $2`,
-    [query, limit],
+    [tsquery, limit],
   )
   return rows
 }
