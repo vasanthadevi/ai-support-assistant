@@ -2,7 +2,7 @@
 
 Real-time AI support assistant — streaming chat over the Claude API with tool use and Postgres-backed conversation memory.
 
-> Project 1 of a 12-week Forward Deployed Engineer portfolio. **Status: Milestone 2 — live Claude API (non-streaming).**
+> Project 1 of a 12-week Forward Deployed Engineer portfolio. **Status: Milestone 3 — token streaming over SSE.**
 
 ## Stack
 
@@ -24,7 +24,7 @@ Client: http://localhost:5173 · Server: http://localhost:3001
 
 - [x] 1. Repo + skeleton — chat UI round-trips to Express, hardcoded reply
 - [x] 2. Real Claude API call (non-streaming) — with per-conversation token/cost logging
-- [ ] 3. Token streaming via SSE
+- [x] 3. Token streaming via SSE — live word-by-word rendering + time-to-first-token
 - [ ] 4. Conversation persistence in Postgres
 - [ ] 5. Tool #1: docs search with citations
 - [ ] 6. Tool #2: live order lookup
@@ -35,5 +35,5 @@ Client: http://localhost:5173 · Server: http://localhost:3001
 
 | Metric | Value |
 | --- | --- |
-| Time-to-first-token | _measured at milestone 3_ |
+| Time-to-first-token | ~1.7s (Opus 4.8, local dev) |
 | Cost per conversation | _measured at milestone 7_ |

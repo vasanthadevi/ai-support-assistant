@@ -31,41 +31,47 @@ app.post('/api/chat', async (req, res) => {
     return res.status(400).json({ error: 'messages must be a non-empty array' })
   }
 
+  // Server-Sent Events: a long-lived response we write to as tokens arrive,
+  // instead of building the whole reply and returning it at once.
+  res.setHeader('Content-Type', 'text/event-stream')
+  res.setHeader('Cache-Control', 'no-cache')
+  res.setHeader('Connection', 'keep-alive')
+  res.flushHeaders?.()
+
   try {
-    // This is the whole API call. The conversation history the client sent
-    // maps 1:1 onto the Anthropic `messages` format ({role, content}).
-    // The API is stateless — we resend the full history every time.
-    const response = await anthropic.messages.create({
+    // .stream() instead of .create() — same arguments, but the SDK now exposes
+    // the response incrementally. The API is still stateless; we resend history.
+    const stream = anthropic.messages.stream({
       model: MODEL,
       max_tokens: 1024,
       system: SYSTEM_PROMPT,
       messages,
     })
 
-    // response.content is an array of blocks. For a plain text reply there's
-    // one block of type "text" — pull its text out (guard the type).
-    const text = response.content
-      .filter((block) => block.type === 'text')
-      .map((block) => block.text)
-      .join('')
+    // Fires once per token chunk. Each `data: ...` line is one SSE message.
+    stream.on('text', (delta) => {
+      res.write(`data: ${JSON.stringify({ text: delta })}\n\n`)
+    })
 
-    // Log token usage so we always know what a conversation costs.
-    // Opus 4.8 pricing: $5 / 1M input tokens, $25 / 1M output tokens.
-    const { input_tokens, output_tokens } = response.usage
+    // Wait for completion to read final usage (streaming still reports it).
+    const final = await stream.finalMessage()
+    const { input_tokens, output_tokens } = final.usage
     const cost = (input_tokens * 5 + output_tokens * 25) / 1_000_000
     console.log(
       `tokens in=${input_tokens} out=${output_tokens} · cost=$${cost.toFixed(5)}`,
     )
 
-    res.json({ role: 'assistant', content: text })
+    // Tell the client the stream is finished, then close the connection.
+    res.write(`data: ${JSON.stringify({ done: true })}\n\n`)
+    res.end()
   } catch (err) {
-    // The SDK throws typed errors. Surface something useful to the client
-    // and log the details for us.
     console.error('Claude API error:', err.status ?? '', err.message)
-    if (err.status === 401) {
-      return res.status(500).json({ error: 'Server is missing a valid API key.' })
-    }
-    res.status(500).json({ error: 'The assistant is temporarily unavailable.' })
+    // Headers are already sent, so we can't change the status code — send the
+    // error as a final SSE message and let the client surface it.
+    res.write(
+      `data: ${JSON.stringify({ error: 'The assistant is temporarily unavailable.' })}\n\n`,
+    )
+    res.end()
   }
 })
 
