@@ -112,6 +112,22 @@ body {
   border-radius: 100px;
 }
 
+.sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.source-chip {
+  font-size: 0.72rem;
+  color: #4c5551;
+  background: #eef1f0;
+  border: 1px solid #dde1df;
+  border-radius: 100px;
+  padding: 2px 9px;
+}
+
 .chat {
   flex: 1;
   overflow-y: auto;

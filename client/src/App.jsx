@@ -99,6 +99,18 @@ export default function App() {
             if (evt.isNew) refreshConversations() // show the new chat in the sidebar
             continue
           }
+          // The server tells us which docs it searched — accumulate the
+          // unique set (the model may search more than once).
+          if (evt.sources) {
+            setMessages((m) => {
+              const copy = [...m]
+              const last = copy[copy.length - 1]
+              const merged = [...new Set([...(last.sources ?? []), ...evt.sources])]
+              copy[copy.length - 1] = { ...last, sources: merged }
+              return copy
+            })
+            continue
+          }
           if (evt.text) {
             if (!gotFirstToken) {
               gotFirstToken = true
@@ -143,7 +155,7 @@ export default function App() {
       <div className="app">
         <header className="header">
           <h1>AI Support Assistant</h1>
-          <span className="badge">milestone 4 · persistent</span>
+          <span className="badge">milestone 5 · doc search</span>
           {ttft !== null && <span className="ttft">first token: {ttft}ms</span>}
         </header>
 
@@ -161,6 +173,15 @@ export default function App() {
                   {m.content}
                   {streamingThis && <span className="cursor" />}
                 </p>
+                {m.sources?.length > 0 && (
+                  <div className="sources">
+                    {m.sources.map((s, j) => (
+                      <span key={j} className="source-chip">
+                        📄 {s}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
             )
           })}

@@ -1,7 +1,7 @@
 import 'dotenv/config' // loads server/.env into process.env before anything else
 import express from 'express'
 import Anthropic from '@anthropic-ai/sdk'
-import { pool, initDb } from './db.js'
+import { pool, initDb, searchDocs } from './db.js'
 
 const app = express()
 const PORT = process.env.PORT || 3001
@@ -14,8 +14,30 @@ const anthropic = new Anthropic()
 const MODEL = 'claude-opus-4-8'
 
 const SYSTEM_PROMPT =
-  'You are a friendly, concise customer support assistant for a small software product. ' +
-  'Answer clearly and briefly. If you do not know something, say so rather than guessing.'
+  'You are a friendly, concise customer support assistant for Nimbus, a note-taking app. ' +
+  'When a question is about how Nimbus works — features, plans, policies, troubleshooting — ' +
+  'use the search_docs tool to find the answer, and base your reply on what it returns. ' +
+  'Cite the document titles you used. If the docs do not cover it, say so rather than guessing.'
+
+// One tool: the model calls this with a query, our server runs the search.
+const TOOLS = [
+  {
+    name: 'search_docs',
+    description:
+      'Search the Nimbus help documentation. Use this whenever the user asks about ' +
+      'how the product works, its features, pricing/plans, policies, or troubleshooting.',
+    input_schema: {
+      type: 'object',
+      properties: {
+        query: {
+          type: 'string',
+          description: 'Search keywords or the user question',
+        },
+      },
+      required: ['query'],
+    },
+  },
+]
 
 app.use(express.json())
 
@@ -86,32 +108,77 @@ app.post('/api/chat', async (req, res) => {
   res.write(`data: ${JSON.stringify({ conversationId: convId, isNew })}\n\n`)
 
   try {
-    const stream = anthropic.messages.stream({
-      model: MODEL,
-      max_tokens: 1024,
-      system: SYSTEM_PROMPT,
-      messages,
-    })
-
-    // Accumulate the full reply so we can save it after streaming finishes.
+    // The agentic loop: keep calling Claude until it stops asking for tools.
+    // Each pass streams any text to the client. If the model wants to search
+    // the docs, we run the search, feed results back, and loop again.
+    const working = [...messages]
     let fullText = ''
-    stream.on('text', (delta) => {
-      fullText += delta
-      res.write(`data: ${JSON.stringify({ text: delta })}\n\n`)
-    })
+    let inTokens = 0
+    let outTokens = 0
 
-    const final = await stream.finalMessage()
+    while (true) {
+      const stream = anthropic.messages.stream({
+        model: MODEL,
+        max_tokens: 1024,
+        system: SYSTEM_PROMPT,
+        tools: TOOLS,
+        messages: working,
+      })
 
-    // Save the assistant's reply so the conversation persists.
+      stream.on('text', (delta) => {
+        fullText += delta
+        res.write(`data: ${JSON.stringify({ text: delta })}\n\n`)
+      })
+
+      const final = await stream.finalMessage()
+      inTokens += final.usage.input_tokens
+      outTokens += final.usage.output_tokens
+
+      // Not asking for a tool → this is the final answer, stop looping.
+      if (final.stop_reason !== 'tool_use') break
+
+      // Append the assistant turn (which contains the tool_use blocks).
+      working.push({ role: 'assistant', content: final.content })
+
+      // Run every tool the model requested and collect the results.
+      const toolResults = []
+      for (const block of final.content) {
+        if (block.type !== 'tool_use') continue
+        if (block.name === 'search_docs') {
+          const results = await searchDocs(block.input.query)
+          // Show the user which docs were consulted (source chips).
+          res.write(
+            `data: ${JSON.stringify({
+              sources: results.map((r) => r.title),
+            })}\n\n`,
+          )
+          // Feed the found docs back to the model as the tool result.
+          const resultText = results.length
+            ? results
+                .map((r) => `## ${r.title}\n${r.content}`)
+                .join('\n\n')
+            : 'No matching documentation found.'
+          toolResults.push({
+            type: 'tool_result',
+            tool_use_id: block.id,
+            content: resultText,
+          })
+        }
+      }
+
+      // Send the tool results back as a user turn and loop for the answer.
+      working.push({ role: 'user', content: toolResults })
+    }
+
+    // Save the assistant's final reply so the conversation persists.
     await pool.query(
       'INSERT INTO messages (conversation_id, role, content) VALUES ($1, $2, $3)',
       [convId, 'assistant', fullText],
     )
 
-    const { input_tokens, output_tokens } = final.usage
-    const cost = (input_tokens * 5 + output_tokens * 25) / 1_000_000
+    const cost = (inTokens * 5 + outTokens * 25) / 1_000_000
     console.log(
-      `tokens in=${input_tokens} out=${output_tokens} · cost=$${cost.toFixed(5)}`,
+      `tokens in=${inTokens} out=${outTokens} · cost=$${cost.toFixed(5)}`,
     )
 
     res.write(`data: ${JSON.stringify({ done: true })}\n\n`)

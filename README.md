@@ -2,14 +2,14 @@
 
 Real-time AI support assistant — streaming chat over the Claude API with tool use and Postgres-backed conversation memory.
 
-> Project 1 of a 12-week Forward Deployed Engineer portfolio. **Status: Milestone 4 — Postgres persistence (conversations + messages).**
+> Project 1 of a 12-week Forward Deployed Engineer portfolio. **Status: Milestone 5 — tool use (docs search with citations).**
 
 ## Stack
 
 - **Client:** React (Vite)
 - **Server:** Node / Express
-- **AI:** Claude API (streaming + tool use) — _coming in milestone 2–3_
-- **DB:** Postgres (`pg`) — `conversations` + `messages` tables, schema auto-created on startup
+- **AI:** Claude API — streaming responses + tool use (`search_docs`)
+- **DB:** Postgres (`pg`) — `conversations`, `messages`, and `docs` tables, schema + seed auto-created on startup
 
 ## Setup
 
@@ -40,7 +40,7 @@ Client: http://localhost:5173 · Server: http://localhost:3001
 - [x] 2. Real Claude API call (non-streaming) — with per-conversation token/cost logging
 - [x] 3. Token streaming via SSE — live word-by-word rendering + time-to-first-token
 - [x] 4. Conversation persistence in Postgres — sidebar of past chats, reopen to restore history
-- [ ] 5. Tool #1: docs search with citations
+- [x] 5. Tool #1: docs search with citations — full-text search over a docs table, cited in the UI
 - [ ] 6. Tool #2: live order lookup
 - [ ] 7. Guardrails, error handling, cost logging
 - [ ] 8. Deploy + demo video
