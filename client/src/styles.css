@@ -9,7 +9,77 @@ body {
   color: #21262b;
 }
 
+.layout {
+  display: flex;
+  height: 100vh;
+}
+
+.sidebar {
+  width: 240px;
+  flex-shrink: 0;
+  background: #eceeed;
+  border-right: 1px solid #dde1df;
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+  gap: 10px;
+  overflow-y: auto;
+}
+
+.new-chat {
+  padding: 10px 12px;
+  border: 1px solid #c9cfcc;
+  border-radius: 8px;
+  background: #fff;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #0e6e66;
+  cursor: pointer;
+  text-align: left;
+}
+
+.new-chat:hover {
+  border-color: #0e6e66;
+}
+
+.conv-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.conv-item {
+  padding: 8px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 0.85rem;
+  color: #3a423f;
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.conv-item:hover {
+  background: #e0e4e2;
+}
+
+.conv-item.active {
+  background: #d5e5e2;
+  color: #0e6e66;
+  font-weight: 600;
+}
+
+.conv-empty {
+  font-size: 0.8rem;
+  color: #8a938f;
+  padding: 8px 10px;
+}
+
 .app {
+  flex: 1;
   max-width: 720px;
   margin: 0 auto;
   height: 100vh;

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 
 export default function App() {
   const [messages, setMessages] = useState([])
+  const [conversations, setConversations] = useState([])
+  const [conversationId, setConversationId] = useState(null)
   const [input, setInput] = useState('')
   const [isStreaming, setIsStreaming] = useState(false)
   const [error, setError] = useState(null)
@@ -12,7 +14,32 @@ export default function App() {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages, isStreaming])
 
-  // Append streamed text to the last (assistant) message.
+  // Load the sidebar's list of past conversations on first render.
+  useEffect(() => {
+    refreshConversations()
+  }, [])
+
+  async function refreshConversations() {
+    const res = await fetch('/api/conversations')
+    if (res.ok) setConversations(await res.json())
+  }
+
+  function newChat() {
+    setMessages([])
+    setConversationId(null)
+    setError(null)
+    setTtft(null)
+  }
+
+  async function openConversation(id) {
+    const res = await fetch(`/api/conversations/${id}/messages`)
+    if (!res.ok) return
+    setMessages(await res.json())
+    setConversationId(id)
+    setError(null)
+    setTtft(null)
+  }
+
   function appendToLast(delta) {
     setMessages((m) => {
       const copy = [...m]
@@ -28,7 +55,6 @@ export default function App() {
     if (!text || isStreaming) return
 
     const nextMessages = [...messages, { role: 'user', content: text }]
-    // Add the user turn plus an empty assistant bubble we'll fill as tokens arrive.
     setMessages([...nextMessages, { role: 'assistant', content: '' }])
     setInput('')
     setIsStreaming(true)
@@ -42,15 +68,13 @@ export default function App() {
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: nextMessages }),
+        body: JSON.stringify({ messages: nextMessages, conversationId }),
       })
       if (!res.ok) {
         const body = await res.json().catch(() => ({}))
         throw new Error(body.error || `Request failed (${res.status})`)
       }
 
-      // Read the SSE stream chunk by chunk. EventSource only does GET, so we
-      // parse the `data: ...` lines ourselves from the response body.
       const reader = res.body.getReader()
       const decoder = new TextDecoder()
       let buffer = ''
@@ -60,9 +84,8 @@ export default function App() {
         if (done) break
         buffer += decoder.decode(value, { stream: true })
 
-        // SSE messages are separated by a blank line.
         const parts = buffer.split('\n\n')
-        buffer = parts.pop() // keep any incomplete trailing message
+        buffer = parts.pop()
 
         for (const part of parts) {
           const line = part.replace(/^data: /, '')
@@ -70,6 +93,12 @@ export default function App() {
           const evt = JSON.parse(line)
           if (evt.error) throw new Error(evt.error)
           if (evt.done) continue
+          // First event: the server tells us the conversation id.
+          if (evt.conversationId) {
+            setConversationId(evt.conversationId)
+            if (evt.isNew) refreshConversations() // show the new chat in the sidebar
+            continue
+          }
           if (evt.text) {
             if (!gotFirstToken) {
               gotFirstToken = true
@@ -81,7 +110,6 @@ export default function App() {
       }
     } catch (err) {
       setError(err.message)
-      // Drop the empty assistant bubble if nothing streamed into it.
       setMessages((m) => {
         const last = m[m.length - 1]
         if (last?.role === 'assistant' && last.content === '') return m.slice(0, -1)
@@ -93,45 +121,65 @@ export default function App() {
   }
 
   return (
-    <div className="app">
-      <header className="header">
-        <h1>AI Support Assistant</h1>
-        <span className="badge">milestone 3 · streaming</span>
-        {ttft !== null && <span className="ttft">first token: {ttft}ms</span>}
-      </header>
-
-      <main className="chat">
-        {messages.length === 0 && (
-          <p className="empty">Ask anything to test the round-trip.</p>
-        )}
-        {messages.map((m, i) => {
-          const isLast = i === messages.length - 1
-          const streamingThis = isStreaming && isLast && m.role === 'assistant'
-          return (
-            <div key={i} className={`message ${m.role}`}>
-              <span className="who">{m.role === 'user' ? 'You' : 'Assistant'}</span>
-              <p>
-                {m.content}
-                {streamingThis && <span className="cursor" />}
-              </p>
-            </div>
-          )
-        })}
-        {error && <p className="error">Something went wrong: {error}</p>}
-        <div ref={bottomRef} />
-      </main>
-
-      <form className="composer" onSubmit={sendMessage}>
-        <input
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder="Type a message…"
-          autoFocus
-        />
-        <button type="submit" disabled={!input.trim() || isStreaming}>
-          Send
+    <div className="layout">
+      <aside className="sidebar">
+        <button className="new-chat" onClick={newChat}>
+          + New chat
         </button>
-      </form>
+        <nav className="conv-list">
+          {conversations.map((c) => (
+            <button
+              key={c.id}
+              className={`conv-item ${c.id === conversationId ? 'active' : ''}`}
+              onClick={() => openConversation(c.id)}
+            >
+              {c.title}
+            </button>
+          ))}
+          {conversations.length === 0 && <p className="conv-empty">No chats yet</p>}
+        </nav>
+      </aside>
+
+      <div className="app">
+        <header className="header">
+          <h1>AI Support Assistant</h1>
+          <span className="badge">milestone 4 · persistent</span>
+          {ttft !== null && <span className="ttft">first token: {ttft}ms</span>}
+        </header>
+
+        <main className="chat">
+          {messages.length === 0 && (
+            <p className="empty">Ask anything — your chats are saved.</p>
+          )}
+          {messages.map((m, i) => {
+            const isLast = i === messages.length - 1
+            const streamingThis = isStreaming && isLast && m.role === 'assistant'
+            return (
+              <div key={i} className={`message ${m.role}`}>
+                <span className="who">{m.role === 'user' ? 'You' : 'Assistant'}</span>
+                <p>
+                  {m.content}
+                  {streamingThis && <span className="cursor" />}
+                </p>
+              </div>
+            )
+          })}
+          {error && <p className="error">Something went wrong: {error}</p>}
+          <div ref={bottomRef} />
+        </main>
+
+        <form className="composer" onSubmit={sendMessage}>
+          <input
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder="Type a message…"
+            autoFocus
+          />
+          <button type="submit" disabled={!input.trim() || isStreaming}>
+            Send
+          </button>
+        </form>
+      </div>
     </div>
   )
 }
