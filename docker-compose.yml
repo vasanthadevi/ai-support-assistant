@@ -1,0 +1,35 @@
+# Runs the whole stack — app + Postgres — with one command:
+#   docker compose up --build
+# The app reads ANTHROPIC_API_KEY from server/.env; DATABASE_URL is set here to
+# point at the `db` service (overriding the localhost value in server/.env).
+services:
+  db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: ai_support_assistant
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d ai_support_assistant']
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build: .
+    ports:
+      - '3001:3001'
+    env_file:
+      - ./server/.env # supplies ANTHROPIC_API_KEY
+    environment:
+      NODE_ENV: production
+      PORT: '3001'
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/ai_support_assistant
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:

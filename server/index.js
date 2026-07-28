@@ -1,7 +1,11 @@
 import 'dotenv/config' // loads server/.env into process.env before anything else
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import express from 'express'
 import Anthropic from '@anthropic-ai/sdk'
 import { pool, initDb, searchDocs, lookupOrder } from './db.js'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 const app = express()
 const PORT = process.env.PORT || 3001
@@ -258,6 +262,18 @@ app.post('/api/chat', async (req, res) => {
     res.end()
   }
 })
+
+// In production (e.g. inside the Docker image) there is no Vite dev server, so
+// Express serves the built React app. In dev, Vite serves it and proxies /api.
+if (process.env.NODE_ENV === 'production') {
+  const clientDist = path.join(__dirname, '..', 'client', 'dist')
+  app.use(express.static(clientDist))
+  // SPA fallback: any non-API route returns index.html. Registered after the
+  // /api routes, so those still take precedence.
+  app.get(/^(?!\/api).*/, (req, res) => {
+    res.sendFile(path.join(clientDist, 'index.html'))
+  })
+}
 
 // Ensure the schema exists before we start accepting requests.
 initDb()
