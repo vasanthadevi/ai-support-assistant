@@ -2,3 +2,6 @@ node_modules/
 dist/
 .env
 .DS_Store
+
+# Personal interview prep — never publish
+INTERVIEW_PREP.md
