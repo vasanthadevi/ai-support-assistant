@@ -9,6 +9,27 @@ A real-time AI customer-support assistant: streaming chat over the Claude API th
 
 ---
 
+## In plain English
+
+Think of the little chat box on a company's help page. Usually those bots either make
+up answers or can't see your real account, so they're not much use.
+
+This project is a **support chat that actually looks things up before it answers**. You
+type a question and it:
+
+1. **Answers live**, word by word, as it thinks — like a person typing back to you.
+2. **Decides on its own where to look** — it searches the company's help articles for a
+   "how do I…" question, or checks your live order for "where's my order #1042?".
+3. **Only tells you what it can back up** — it shows which document it used, and says
+   *"I couldn't find that"* instead of guessing. It won't answer off-topic questions.
+4. **Remembers past chats** and even shows what each answer cost to generate.
+
+Think of it as a **support agent with a help binder and an orders screen** who only
+tells you things they can actually look up — and never bluffs. That "look it up, cite
+it, don't guess" honesty is the whole point.
+
+*(The rest of this README is the technical detail behind that.)*
+
 ## What it does
 
 - **Streaming answers** — tokens render word-by-word as Claude generates them (SSE), first token in ~1.7s.
